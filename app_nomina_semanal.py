@@ -331,7 +331,7 @@ with t_aud:
     st.caption("No incluye gratificación, tope imponible, impuesto único ni otros haberes o descuentos de la liquidación.")
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as xw:
-        aud.to_excel(xw, "Auditoría", index=False)
+        aud.to_excel(xw, sheet_name="Auditoría", index=False)
         sem.drop(columns=["VH"]).to_excel(xw, "Semanas", index=False)
         fer_df.to_excel(xw, "Feriados", index=False)
     st.download_button("Descargar auditoría (Excel)", buf.getvalue(), f"auditoria_{periodo}.xlsx",
