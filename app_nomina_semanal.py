@@ -47,7 +47,11 @@ DIAS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
 MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio",
          "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
 JORNADA = 42.0
-
+# Compatibilidad entre versiones: Streamlit ≥1.50 usa width="stretch"
+_ver = tuple(int(x) for x in st.__version__.split(".")[:2] if x.isdigit())
+STRETCH = {"width": "stretch"} if _ver >= (1, 50) else {"use_container_width": True}
+FMT = "%d/%m/%Y"
+COMP_PAGO, COMP_LIBRE = "Pago extra (1.5x)", "Día libre compensatorio"
 
 def clp(x):
     return "$" + f"{x:,.0f}".replace(",", ".")
@@ -198,30 +202,42 @@ with t_fer:
     feriados_ts = {pd.Timestamp(d) for d in feriados}
     st.caption("Las horas en feriado no suman a las 42 h semanales ni llevan recargo dominical: "
                "se pagan solo según la opción elegida.")
-    if feriados:
-        hechos = (marks[marks["Fecha"].isin(feriados_ts)].groupby(["Colaborador", "Fecha"], as_index=False)["Horas"].sum())
-        base = pd.DataFrame({"Colaborador": hechos["Colaborador"], "Fecha": hechos["Fecha"].dt.date,
-                             "Horas": hechos["Horas"], "Compensación": "Pago extra (1.5x)"})
-        sig = (str(periodo), tuple(feriados), tuple(emps))
+        if feriados:
+        fer_labels = [d.strftime(FMT) for d in feriados]          # opciones como texto
+        hechos = (marks[marks["Fecha"].isin(feriados_ts)]
+                  .groupby(["Colaborador", "Fecha"], as_index=False)["Horas"].sum())
+        base = pd.DataFrame({
+            "Colaborador": hechos["Colaborador"].astype(str),
+            "Fecha": hechos["Fecha"].dt.strftime(FMT),             # texto, no date
+            "Horas": hechos["Horas"].astype(float),
+            "Compensación": COMP_PAGO,
+        })
+        sig = ("v2", str(periodo), tuple(feriados), tuple(emps))   # "v2" invalida estados viejos
         if st.session_state.get("fer_sig") != sig:
             st.session_state["fer_sig"], st.session_state["fer_df"] = sig, base
+        # Garantiza columnas y valores válidos antes de pintar el editor
+        cur = st.session_state["fer_df"].reindex(columns=["Colaborador", "Fecha", "Horas", "Compensación"])
+        cur["Compensación"] = cur["Compensación"].where(cur["Compensación"].isin([COMP_PAGO, COMP_LIBRE]), COMP_PAGO)
+        cur["Fecha"] = cur["Fecha"].where(cur["Fecha"].isin(fer_labels))
+        cur["Colaborador"] = cur["Colaborador"].where(cur["Colaborador"].isin(emps))
+        cur["Horas"] = pd.to_numeric(cur["Horas"], errors="coerce").fillna(0.0)
+
         st.markdown("**Quiénes trabajaron** · agrega filas para registrar a alguien sin marca.")
         fer_df = st.data_editor(
-            st.session_state["fer_df"], num_rows="dynamic", hide_index=True, use_container_width=True,
+            cur, num_rows="dynamic", hide_index=True, key="fer_editor", **STRETCH,
             column_config={
-                "Colaborador": st.column_config.SelectboxColumn(options=emps, required=True),
-                "Fecha": st.column_config.SelectboxColumn(options=feriados, required=True),
+                "Colaborador": st.column_config.SelectboxColumn(options=list(emps), required=True),
+                "Fecha": st.column_config.SelectboxColumn(options=fer_labels, required=True),
                 "Horas": st.column_config.NumberColumn(min_value=0.0, step=0.5, format="%.2f"),
                 "Compensación": st.column_config.SelectboxColumn(
-                    options=["Pago extra (1.5x)", "Día libre compensatorio"], required=True)})
+                    options=[COMP_PAGO, COMP_LIBRE], required=True)})
         st.session_state["fer_df"] = fer_df
     else:
         fer_df = pd.DataFrame(columns=["Colaborador", "Fecha", "Horas", "Compensación"])
         st.info("Selecciona los feriados del mes para registrar a quienes trabajaron.")
 fer_df = fer_df.dropna(subset=["Colaborador", "Fecha"]).copy()
 fer_df["Horas"] = pd.to_numeric(fer_df["Horas"], errors="coerce").fillna(0)
-fer_df["Fecha"] = pd.to_datetime(fer_df["Fecha"])
-
+fer_df["Fecha"] = pd.to_datetime(fer_df["Fecha"], format=FMT)       # texto → fecha
 # ───────────────────────── Motor de cálculo ─────────────────────────
 m = marks.copy()
 m["Feriado"] = m["Fecha"].isin(feriados_ts)
