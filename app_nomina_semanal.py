@@ -202,7 +202,7 @@ with t_fer:
     feriados_ts = {pd.Timestamp(d) for d in feriados}
     st.caption("Las horas en feriado no suman a las 42 h semanales ni llevan recargo dominical: "
                "se pagan solo según la opción elegida.")
-        if feriados:
+    if feriados:
         fer_labels = [d.strftime(FMT) for d in feriados]          # opciones como texto
         hechos = (marks[marks["Fecha"].isin(feriados_ts)]
                   .groupby(["Colaborador", "Fecha"], as_index=False)["Horas"].sum())
